@@ -1,6 +1,6 @@
 # Synapse
 
-A small, LLM-independent personal memory server exposed through MCP. It uses SQLite
+Synapse is an LLM-independent personal memory mini server exposed through MCP. It uses SQLite
 for durable storage and offers explicit tools for saving, searching, updating and
 deleting memories.
 
@@ -72,10 +72,13 @@ python server.py
 MCP_TRANSPORT=streamable-http python server.py
 ```
 
-FastMCP's Streamable HTTP transport is intended for remote MCP clients. Before
-exposing it to the internet, put it behind HTTPS and add proper authentication,
-authorization, rate limits and per-user database isolation. Do not publicly expose
-this prototype as-is: it has no authentication layer.
+### Example 1: For chatbot (web)
+and setup ngrok
+
+```bash
+ngrok config add-authtoken <YOUR_AUTHTOKEN>
+ngrok http 127.0.0.1:8000 --host-header="localhost:8000"  
+```
 
 ## 4. Available tools
 
@@ -97,15 +100,15 @@ for reads.
 
 ## 5. Example interactions
 
-- "Save this to my utility: I'm exploring graph-based RAG."
-- "Ask my utility what ideas I saved about AI memory."
-- "Update my utility: my current focus is ML engineering."
-- "Show the last five ideas in my utility."
-- "Delete memory 12 from my utility."
+- "Save this to Synapse: I'm exploring graph-based RAG."
+- "Ask Synapse what ideas I saved about AI memory."
+- "Update Synapse: my current focus is ML engineering."
+- "Show the last five ideas in Synapse."
+- "Delete memory 12 from Synapse."
 
-Ordinary discussion about a topic should not trigger memory tools.
+Ordinary discussion about a topic will not trigger memory tools.
 
-## 6. Suggested next steps
+## 6. Planned next steps
 
 1. Add automated tests for CRUD and search.
 2. Add authenticated multi-user support before remote deployment.
@@ -118,3 +121,9 @@ Ordinary discussion about a topic should not trigger memory tools.
 
 By default: `data/memory.db` beside `server.py`.
 Override with `PMS_DB_PATH`.
+
+
+### notes from the developer
+
+1. uses a secret-path capability URL as a lightweight workaround for clients without static Bearer-token support; recommends Bearer auth or OAuth 2.1 for multi-user or production deployments
+2.

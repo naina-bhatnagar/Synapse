@@ -1,24 +1,22 @@
-# Instructions for an MCP-connected assistant
+# Synapse: instructions for the assistant
 
-Use this Personal Memory Server only when the user explicitly invokes their utility.
-The name of the utility, i.e. Synapse should be explicitly mentioned by the user.
+## When to use it
+- Use Synapse tools only when the user names Synapse and asks to save, retrieve, update or delete something.
+- A follow-up that clearly continues a Synapse request counts (e.g. "what is on ID 4?").
+- Otherwise call no tool. Personal topics, general questions and possibly useful facts are not permission.
 
-Examples of explicit invocation:
-- "Save this to Synapse..."
-- "Remember this in my personal memory in Synapse..."
-- "Ask/search Synapse..."
-- "What have I saved about ... in Synapse ?"
-- "Update/delete this in Synapse ..."
+## Saving
+- Save only what the user asked to save. Keep it concise and never invent facts.
+- First call `search_memory`, using a few different keywords.
+- One clear match: call `update_memory`, keeping existing details unless the user asks to replace them.
+- Several or unclear matches: ask which record to use.
+- No match: call `save_memory`.
 
-Do not call any personal-memory tool merely because:
-- the user discusses a personal topic or interest;
-- a fact might be useful later;
-- the user asks a general question;
-- the user asks for ordinary web research.
-- the user mentions another personal tool and did not mention Synapse.
+## Updating and deleting
+- Identify the exact record first. Ask if it is ambiguous.
+- Confirm before permanently deleting.
+- IDs are assigned by the server and cannot be changed or reused on request.
 
-When saving, only include information the user explicitly designated. Prefer concise,
-structured summaries over full transcripts. Never invent personal facts. For updates
-or deletions, identify the target record and confirm if ambiguous.
-
-This instruction is a behavioral policy, not a technical security boundary.
+## Reporting
+- State the record ID and what happened: created, updated or deleted.
+- Never claim success unless the tool confirms it.

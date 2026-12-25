@@ -1,30 +1,37 @@
-"""
-Explicit-invocation MCP tools backed by a local SQLite database.
-No conversation scraping, background ingestion, or automatic memory access.
-"""
-from __future__ import annotations
-
+import hmac
 import json
 import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
+from dotenv import load_dotenv
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+
+load_dotenv()
 
 APP_NAME = "Synapse"
 DB_PATH = Path(os.environ.get("PMS_DB_PATH", Path(__file__).with_name("data") / "memory.db"))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
+ALLOWED_HOST = os.environ.get("SYNAPSE_ALLOWED_HOST", "")
+API_TOKEN = os.environ.get("SYNAPSE_API_TOKEN", "")
+
+allowed_hosts = ["localhost:*", "127.0.0.1:*"]
+if ALLOWED_HOST:
+    allowed_hosts.append(ALLOWED_HOST)
+
+INSTRUCTIONS_PATH = Path(__file__).resolve().parent / "AGENT_INSTRUCTIONS.md"
+AGENT_INSTRUCTIONS = INSTRUCTIONS_PATH.read_text(encoding="utf-8")
+
 mcp = FastMCP(
     APP_NAME,
-    instructions=(
-        "This server is an explicit-invocation personal memory utility. "
-        "Do not call its tools unless the user specifically asks to save, "
-        "retrieve, update, or delete information in Synapse. "
-        "Ordinary conversation does not authorize memory access. "
-        "Only save information included in the user's explicit request."
+    instructions=AGENT_INSTRUCTIONS,
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts = allowed_hosts
     ),
 )
 
@@ -99,6 +106,13 @@ def save_memory(
 ) -> dict[str, Any]:
     """Save a memory only when the user explicitly asks to save something.
 
+    Saving workflow:
+    - Save only what the user asked to save. Keep it concise and never invent facts.
+    - First call `search_memory`, using a few different keywords.
+    - One clear match: call `update_memory`, keeping existing details unless the user asks to replace them.
+    - Several or unclear matches: ask which record to use.
+    - No match: call `save_memory`.
+
     kind must be one of: idea, fact, conversation, project, preference.
     """
     if kind not in {"idea", "fact", "conversation", "project", "preference"}:
@@ -123,7 +137,7 @@ def search_memory(
     kind: Optional[str] = None,
     limit: int = 5,
 ) -> dict[str, Any]:
-    """Search saved personal memories. Invoke only when the user explicitly asks to consult their utility."""
+    """Search active saved personal memories. Invoke only when the user explicitly asks to consult their utility."""
     if not query.strip():
         return {"ok": False, "error": "query is required."}
     limit = max(1, min(int(limit), 20))
@@ -141,18 +155,23 @@ def search_memory(
         try:
             sql = f"""SELECT m.*, bm25(memories_fts) AS score
                       FROM memories_fts JOIN memories m ON m.id=memories_fts.rowid
-                      WHERE memories_fts MATCH ? {kind_sql}
+                      WHERE memories_fts MATCH ? AND m.status = 'active' {kind_sql}
                       ORDER BY score LIMIT ?"""
             rows = conn.execute(sql, [match_query, *params, limit]).fetchall()
         except sqlite3.OperationalError:
-            # Safe fallback for punctuation-heavy or unsupported FTS queries.
             like = f"%{query.strip()}%"
             sql = f"""SELECT m.*, 0 AS score FROM memories m
-                      WHERE (m.title LIKE ? OR m.content LIKE ? OR m.tags LIKE ?)
+                      WHERE m.status = 'active'
+                      AND (m.title LIKE ? OR m.content LIKE ? OR m.tags LIKE ?)
                       {kind_sql} ORDER BY m.updated_at DESC LIMIT ?"""
             rows = conn.execute(sql, [like, like, like, *params, limit]).fetchall()
-    return {"ok": True, "query": query, "count": len(rows),
-            "results": [row_to_dict(r) for r in rows]}
+    return {
+        "ok": True,
+        "found": len(rows) > 0,
+        "query": query,
+        "count": len(rows),
+        "results": [row_to_dict(r) for r in rows],
+    }
 
 @mcp.tool()
 def update_memory(
@@ -179,19 +198,24 @@ def update_memory(
     values.append(now_iso())
     values.append(int(memory_id))
     with connect() as conn:
-        cur = conn.execute(f"UPDATE memories SET {', '.join(updates)} WHERE id=?", values)
+        cur = conn.execute(f"UPDATE memories SET {', '.join(updates)} WHERE id=? AND status != 'inactive'" , values)
         if cur.rowcount == 0:
             return {"ok": False, "error": "Memory not found."}
     return {"ok": True, "id": int(memory_id), "message": "Memory updated."}
 
 @mcp.tool()
 def delete_memory(memory_id: int) -> dict[str, Any]:
-    """Permanently delete a memory. Only call after an explicit user request to delete it."""
+    """Soft-delete a memory by marking it inactive. Only call after an explicit user request."""
     with connect() as conn:
-        cur = conn.execute("DELETE FROM memories WHERE id=?", (int(memory_id),))
+        cur = conn.execute(
+            """UPDATE memories
+               SET status = 'inactive', updated_at = ?
+               WHERE id = ? AND status != 'inactive'""",
+            (now_iso(), int(memory_id)),
+        )
         if cur.rowcount == 0:
-            return {"ok": False, "error": "Memory not found."}
-    return {"ok": True, "id": int(memory_id), "message": "Memory deleted."}
+            return {"ok": False, "error": "Memory not found or already inactive."}
+    return {"ok": True, "id": int(memory_id), "status": "inactive", "message": "Memory moved to archive."}
 
 @mcp.tool()
 def get_user_profile() -> dict[str, Any]:
@@ -216,24 +240,130 @@ def update_user_profile(key: str, value: str) -> dict[str, Any]:
 
 @mcp.tool()
 def list_recent_memories(limit: int = 10, kind: Optional[str] = None) -> dict[str, Any]:
-    """List recent saved records. Invoke only when the user explicitly asks to browse their utility."""
+    """List recent active saved records. Invoke only when the user explicitly asks to browse their utility."""
     limit = max(1, min(int(limit), 50))
     with connect() as conn:
         if kind:
             rows = conn.execute(
-                "SELECT * FROM memories WHERE kind=? ORDER BY updated_at DESC LIMIT ?",
+                "SELECT * FROM memories WHERE status = 'active' AND kind = ? ORDER BY updated_at DESC LIMIT ?",
                 (kind, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM memories ORDER BY updated_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM memories WHERE status = 'active' ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
             ).fetchall()
     return {"ok": True, "count": len(rows), "results": [row_to_dict(r) for r in rows]}
+
+@mcp.tool()
+def search_archived_memories(
+    query: str,
+    kind: Optional[str] = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """Search archived (inactive) memories. Only call when the user explicitly asks to check deleted/old records."""
+    if not query.strip():
+        return {"ok": False, "error": "query is required."}
+    limit = max(1, min(int(limit), 20))
+    params: list[Any] = []
+    kind_sql = ""
+    if kind:
+        if kind not in {"idea", "fact", "conversation", "project", "preference"}:
+            return {"ok": False, "error": "Invalid kind filter."}
+        kind_sql = " AND m.kind = ?"
+        params.append(kind)
+    terms = [t.replace('"', '""') for t in query.split() if t.strip()]
+    match_query = " OR ".join(f'"{t}"*' for t in terms)
+    rows = []
+    with connect() as conn:
+        try:
+            sql = f"""SELECT m.*, bm25(memories_fts) AS score
+                      FROM memories_fts JOIN memories m ON m.id=memories_fts.rowid
+                      WHERE memories_fts MATCH ? AND m.status = 'inactive' {kind_sql}
+                      ORDER BY score LIMIT ?"""
+            rows = conn.execute(sql, [match_query, *params, limit]).fetchall()
+        except sqlite3.OperationalError:
+            like = f"%{query.strip()}%"
+            sql = f"""SELECT m.*, 0 AS score FROM memories m
+                      WHERE m.status = 'inactive'
+                      AND (m.title LIKE ? OR m.content LIKE ? OR m.tags LIKE ?)
+                      {kind_sql} ORDER BY m.updated_at DESC LIMIT ?"""
+            rows = conn.execute(sql, [like, like, like, *params, limit]).fetchall()
+    return {
+        "ok": True,
+        "found": len(rows) > 0,
+        "query": query,
+        "count": len(rows),
+        "results": [row_to_dict(r) for r in rows],
+    }
+
+
+@mcp.tool()
+def restore_memory(memory_id: int) -> dict[str, Any]:
+    """Reactivate an archived (inactive) memory back to active status."""
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE memories
+               SET status = 'active', updated_at = ?
+               WHERE id = ? AND status = 'inactive'""",
+            (now_iso(), int(memory_id)),
+        )
+        if cur.rowcount == 0:
+            return {"ok": False, "error": "Archived memory not found or already active."}
+    return {"ok": True, "id": int(memory_id), "status": "active", "message": "Memory restored."}
+
+
+@mcp.tool()
+def purge_memory(memory_id: int) -> dict[str, Any]:
+    """Permanently delete a memory from the database (irreversible). Only call on explicit permanent deletion request."""
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM memories WHERE id = ?", (int(memory_id),))
+        if cur.rowcount == 0:
+            return {"ok": False, "error": "Memory not found."}
+    return {"ok": True, "id": int(memory_id), "message": "Memory permanently deleted."}
+
+class SecretPathAuthMiddleware:
+    def __init__(self, app, token: str):
+        self.app = app
+        self.prefix = f"/mcp/{token}"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        path = scope.get("path", "")
+        parts = path.split("/", 3)  # e.g. ["", "mcp", "<token>", "optional/rest"]
+
+        # Must start with /mcp/<exact-token>
+        if len(parts) < 3 or parts[1] != "mcp" or not hmac.compare_digest(parts[2], self.prefix.split("/")[2]):
+            body = b'{"error":"Unauthorized"}'
+            await send({
+                "type": "http.response.start",
+                "status": 401,
+                "headers": [(b"content-type", b"application/json")],
+            })
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        # Strip the token from the path so FastMCP still sees "/mcp" (or "/mcp/...")
+        rest = f"/{parts[3]}" if len(parts) == 4 and parts[3] else ""
+        new_scope = dict(scope)
+        new_scope["path"] = f"/mcp{rest}"
+        new_scope["raw_path"] = new_scope["path"].encode("utf-8")
+
+        await self.app(new_scope, receive, send)
+
 
 if __name__ == "__main__":
     init_db()
     transport = os.environ.get("MCP_TRANSPORT", "stdio")
     if transport == "streamable-http":
-        mcp.run(transport="streamable-http")
+        if not API_TOKEN:
+            raise RuntimeError("Set SYNAPSE_API_TOKEN before running streamable-http.")
+        import uvicorn
+
+        app = mcp.streamable_http_app()
+        app = SecretPathAuthMiddleware(app, API_TOKEN)
+        uvicorn.run(app, host="127.0.0.1", port=8000)
     else:
         mcp.run(transport="stdio")
