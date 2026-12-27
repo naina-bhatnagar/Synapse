@@ -1,0 +1,42 @@
+name: Close external PRs and issues
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+  issues:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  close-pr:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login != github.repository_owner
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+            - name: Close external PR with comment
+              env:
+                GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                PR_NUMBER: ${{ github.event.pull_request.number }}
+                REPO: ${{ github.repository }}
+              run: |
+                gh pr close "$PR_NUMBER" --repo "$REPO" --comment "Thanks for checking out the repo! This is a personal project, so I'm not accepting external pull requests."
+
+  close-issue:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.user.login != github.repository_owner
+    permissions:
+      issues: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close external issue with comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh issue close "$ISSUE_NUMBER" --repo "$REPO" --reason "not planned" --comment "Thanks for stopping by! This is a personal project, so I'm not taking external issues."
