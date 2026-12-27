@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Synapse: memory across chats</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#3d122f;--panel:#2911328d;--paper:#dfb6ed;--gold:#ba00aa;--line:#e74ae4;color-scheme:light}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-snap-type:y proximity}
+body{margin:0;background:radial-gradient(circle at 70% 20%,#2d034e,var(--ink) 70%) fixed;color:var(--paper);font:15px/1.6 Poppins,system-ui,sans-serif}
+nav{position:fixed;z-index:5;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:12px 5vw;background:#1b1712e6}
+nav a,button{color:var(--paper);border:1px solid var(--line);border-radius:99px;padding:6px 14px;background:none;font:inherit;text-decoration:none;cursor:pointer}
+nav a:hover,button:hover,button[aria-current]{background:var(--gold);color:var(--ink)}
+section{min-height:100vh;scroll-snap-align:start;padding:90px 6vw 40px;display:flex;flex-direction:column;justify-content:center;gap:20px}
+h1,h2,h3{font-family:"DM Serif Display",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:clamp(3.5rem,12vw,8rem)}h2{font-size:clamp(2rem,6vw,3.8rem)}
+p{margin:0;max-width:62ch}
+.two,.grid{display:grid;gap:24px;align-items:center;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.art{display:grid;place-items:center;font-size:clamp(7rem,20vw,14rem)}
+.art img{max-width:100%;max-height:55vh}
+.box{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:16px}
+.num{font:2.4rem "DM Serif Display",serif;color:var(--gold)}
+.stage{display:grid;grid-template-columns:1fr auto auto auto 1fr;gap:10px;align-items:center}
+.chat{height:300px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.chat p{font-size:13px;border-radius:10px;padding:5px 9px;background:#ffffff0d}
+.chat p.me{background:var(--paper);color:var(--ink);align-self:flex-end}
+.chat p.tool{color:var(--gold);background:none}
+.node{text-align:center;font-size:12px}.node b{display:block;font-size:2.4rem}
+.node img{width:56px;height:56px;object-fit:contain}
+.glow{animation:g 1s}@keyframes g{50%{filter:drop-shadow(0 0 12px var(--gold))}}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.tile{border-radius:12px;background:var(--panel);padding:14px;transition:.2s}
+.tile:hover,.tile:focus-visible,.tile.on{transform:translateY(-6px) scale(1.04);border-color:var(--gold);box-shadow:0 0 18px #d3a64a99;text-shadow:0 0 8px var(--gold);background:var(--panel);color:var(--paper)}
+pre{white-space:pre-wrap;word-break:break-all;background:#0f0d0a;padding:12px;border-radius:8px}
+.in{opacity:0;transform:translateY(30px);transition:.7s}.seen{opacity:1;transform:none}
+@media(max-width:800px){.stage{grid-template-columns:1fr;justify-items:stretch}nav strong{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+#home h1{margin-bottom:36px}
+#home p{font-size:1.2rem}
+nav{background:#2a0c28e6}
+#what h2{margin-bottom:28px}
+#what p{font-size:1.25rem;line-height:1.8}
+#what .two{grid-template-columns:minmax(260px,1fr) minmax(320px,1.5fr)}
+@media(max-width:800px){#what .two{grid-template-columns:1fr}}
+.stage>.box:not(.node){background:#000;color:#fff}
+.stage .chat p.tool{color:#ff8cf0}
+[data-img] img{
+  filter:drop-shadow(2px 0 0 #3b0b5ea8) drop-shadow(-2px 0 0 #fff)
+         drop-shadow(0 2px 0 #3b0b5ea8) drop-shadow(0 -2px 0 #fff);
+}
+
+  .synapse-diagram-wrapper {
+    width: 100%;
+    max-width: 920px;
+    background: transparent;
+    margin: 0 auto;
+  }
+  .synapse-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: transparent;
+  }
+  .gear-spin {
+    transform-origin: 0px 0px;
+    animation: spin-cw 14s linear infinite;
+  }
+  .orbit-group {
+    transform-origin: 0px 0px;
+    animation: spin-cw 22s linear infinite;
+  }
+  .counter-orbit {
+    transform-origin: 0px 0px;
+    animation: spin-ccw 22s linear infinite;
+  }
+  .flow-line {
+    animation: dash-flow 1.2s linear infinite;
+  }
+  .flow-line-slow {
+    animation: dash-flow 2s linear infinite;
+  }
+  .pulse-1 { animation: bar-pulse 1.8s ease-in-out infinite; }
+  .pulse-2 { animation: bar-pulse 1.8s ease-in-out 0.4s infinite; }
+  .pulse-3 { animation: bar-pulse 1.8s ease-in-out 0.8s infinite; }
+
+  @keyframes spin-cw {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  @keyframes spin-ccw {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(-360deg); }
+  }
+  @keyframes dash-flow {
+    to { stroke-dashoffset: -28; }
+  }
+  @keyframes bar-pulse {
+    0%, 100% { opacity: 0.45; }
+    50%      { opacity: 1; }
+  }
+  .stage > .box small {
+  display: block;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #fff;
+}
+section:not(#home){padding-top:calc(20vh + 10px)}
+nav a.brand,nav a.brand:hover{display:flex;align-items:center;gap:10px;border:0;padding:0;background:none;color:var(--paper);font-weight:600;font-size:1.15rem}
+.brand img{width:40px;height:40px;object-fit:contain}
+@media(max-width:800px){.brand span{display:none}}
+</style>
+<link rel="icon" type="image/png" href="images/logo.png">
+</head>
+<body>
+<nav><a class="brand" href="#home"><img src="images/logo.png" alt=""><span>Synapse</span></a><div class="row"><a href="#home">Home</a><a href="#try">Try it</a><a href="#tools">All utilities</a><a href="#setup">Setup</a></div></nav>
+
+<section id="home"><div class="two in">
+<div><h1>Synapse</h1><p>Find your way back to what you saved. One memory that travels between your chats.</p></div>
+<div class="art" data-img="home">🧭</div></div></section>
+
+<section id="what"><div class="two in">
+<div><h2>What is Synapse?</h2><p>What you tell one chatbot usually stays there. Synapse is a small MCP server that keeps your notes in your own database, so different chatbots can save, find and add to them when you ask.</p></div>
+<div class="synapse-diagram-wrapper">
+  <svg viewBox="0 0 920 420" xmlns="http://www.w3.org/2000/svg" class="synapse-svg" aria-label="Synapse Data to LLM A, LLM B, LLM C architecture diagram">
+    <defs>
+      <linearGradient id="synapsePurple" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#9333ea" />
+        <stop offset="50%" stop-color="#6d28d9" />
+        <stop offset="100%" stop-color="#3b0764" />
+      </linearGradient>
+      <linearGradient id="compassNeedle" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#7c3aed" />
+        <stop offset="100%" stop-color="#a855f7" />
+      </linearGradient>
+      <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="3" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+
+    <!-- Dashed Connecting Lines -->
+    <g fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="6 8" opacity="0.85">
+      <!-- Data to Gear -->
+      <path d="M 190 210 L 325 210" class="flow-line" />
+      <!-- Gear to LLM A -->
+      <path d="M 555 210 C 605 210, 610 85, 675 85" class="flow-line" />
+      <!-- Gear to LLM B -->
+      <path d="M 555 210 L 675 210" class="flow-line" />
+      <!-- Gear to LLM C -->
+      <path d="M 555 210 C 605 210, 610 335, 675 335" class="flow-line" />
+      <!-- Bottom secondary flow line -->
+      <path d="M 125 320 L 125 365 C 125 380, 138 390, 155 390 L 645 390 C 662 390, 675 378, 675 360" stroke="#818cf8" opacity="0.65" class="flow-line-slow" />
+    </g>
+
+    <!-- DATA SERVER RACK -->
+    <g transform="translate(65, 95)">
+      <text x="60" y="-16" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700">Data</text>
+      <!-- Yellow side accent -->
+      <rect x="114" y="20" width="8" height="150" rx="4" fill="#f59e0b" />
+      <!-- Main blue server body -->
+      <rect x="0" y="0" width="118" height="220" rx="16" fill="#1d4ed8" />
+      <!-- Glowing data bars -->
+      <rect x="20" y="28" width="78" height="11" rx="5.5" fill="#7dd3fc" class="pulse-1" />
+      <rect x="20" y="54" width="78" height="11" rx="5.5" fill="#7dd3fc" class="pulse-2" />
+      <rect x="20" y="80" width="78" height="11" rx="5.5" fill="#7dd3fc" class="pulse-3" />
+      <rect x="20" y="106" width="78" height="11" rx="5.5" fill="#7dd3fc" class="pulse-1" />
+      <rect x="20" y="132" width="78" height="11" rx="5.5" fill="#7dd3fc" class="pulse-2" />
+      <!-- Bottom indicator dots -->
+      <circle cx="32" cy="184" r="5" fill="#38bdf8" class="pulse-2" />
+      <circle cx="59" cy="184" r="5" fill="#ffffff" class="pulse-3" />
+      <circle cx="86" cy="184" r="5" fill="#38bdf8" class="pulse-1" />
+    </g>
+
+    <!-- CENTRAL ORBIT & GEAR -->
+    <g transform="translate(440, 210)">
+      <!-- Dashed Orbit Ring -->
+      <circle r="115" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 7" opacity="0.7" />
+
+      <!-- Orbiting Icons -->
+      <g class="orbit-group">
+        <!-- Red Chart Icon (Top-Left) -->
+        <g transform="translate(-81, -81)">
+          <g class="counter-orbit">
+            <circle r="24" fill="#ef4444" filter="url(#softGlow)" />
+            <path d="M-9 7 V-3 M-3 7 V-8 M3 7 V0 M9 7 V-6 M-11 7 H11" stroke="#fff" stroke-width="2.2" stroke-linecap="round" fill="none" />
+          </g>
+        </g>
+        <!-- Indigo Network Icon (Top-Right) -->
+        <g transform="translate(81, -81)">
+          <g class="counter-orbit">
+            <circle r="24" fill="#6366f1" filter="url(#softGlow)" />
+            <circle cx="-7" cy="6" r="3" fill="none" stroke="#fff" stroke-width="2" />
+            <circle cx="7" cy="6" r="3" fill="none" stroke="#fff" stroke-width="2" />
+            <circle cx="0" cy="-6" r="3" fill="none" stroke="#fff" stroke-width="2" />
+            <path d="M-5 4 L-1 -3 M5 4 L1 -3" stroke="#fff" stroke-width="1.8" />
+          </g>
+        </g>
+        <!-- Emerald Bar Chart Icon (Bottom-Right) -->
+        <g transform="translate(81, 81)">
+          <g class="counter-orbit">
+            <circle r="24" fill="#10b981" filter="url(#softGlow)" />
+            <rect x="-8" y="-1" width="4" height="9" rx="1" fill="#fff" />
+            <rect x="-2" y="-7" width="4" height="15" rx="1" fill="#fff" />
+            <rect x="4" y="-4" width="4" height="12" rx="1" fill="#fff" />
+          </g>
+        </g>
+        <!-- Dark Green Doc Icon (Bottom-Left) -->
+        <g transform="translate(-81, 81)">
+          <g class="counter-orbit">
+            <circle r="24" fill="#15803d" filter="url(#softGlow)" />
+            <rect x="-8" y="-9" width="16" height="18" rx="2" fill="none" stroke="#fff" stroke-width="2" />
+            <path d="M-4 -3 H4 M-4 1 H4 M-4 5 H1" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
+          </g>
+        </g>
+      </g>
+
+      <!-- Rotating Blue Gear -->
+      <g class="gear-spin">
+        <path d="M -12,-74 L 12,-74 L 16,-58 A 58,58 0 0,1 32,-51 L 46,-60 L 63,-43 L 54,-29 A 58,58 0 0,1 61,-13 L 76,-9 L 76,15 L 60,19 A 58,58 0 0,1 53,35 L 62,49 L 45,66 L 31,57 A 58,58 0 0,1 15,64 L 11,79 L -13,79 L -17,63 A 58,58 0 0,1 -33,56 L -47,65 L -64,48 L -55,34 A 58,58 0 0,1 -62,18 L -77,14 L -77,-10 L -61,-14 A 58,58 0 0,1 -54,-30 L -63,-44 L -46,-61 L -32,-52 A 58,58 0 0,1 -16,-59 Z" fill="#1d4ed8" />
+        <!-- Inner White Circle for Logo -->
+        <circle r="44" fill="#ffffff" />
+      </g>
+
+      <!-- Synapse Purple Brain-Compass Logo (sized to fit inside gear) -->
+      <g transform="scale(0.36)">
+        <!-- Outer Compass Ring -->
+        <circle r="86" fill="none" stroke="url(#synapsePurple)" stroke-width="10" />
+        <!-- Compass Cardinal Points -->
+        <polygon points="0,-118 -14,-82 14,-82" fill="url(#synapsePurple)" />
+        <polygon points="0,118 -14,82 14,82" fill="url(#synapsePurple)" />
+        <polygon points="-118,0 -82,-14 -82,14" fill="url(#synapsePurple)" />
+        <polygon points="118,0 82,-14 82,14" fill="url(#synapsePurple)" />
+        <!-- Brain Halves -->
+        <g fill="none" stroke="url(#synapsePurple)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M-8,-52 C-32,-52 -48,-36 -48,-16 C-48,-8 -44,0 -40,4 C-46,12 -46,28 -36,38 C-28,46 -18,48 -8,46 L-8,-52 Z" />
+          <path d="M-8,-22 C-20,-22 -26,-12 -22,-2" />
+          <path d="M-8,14 C-20,14 -24,24 -18,32" />
+          <path d="M8,-52 C32,-52 48,-36 48,-16 C48,-8 44,0 40,4 C46,12 46,28 36,38 C28,46 18,48 8,46 L8,-52 Z" />
+          <path d="M8,-22 C20,-22 26,-12 22,-2" />
+          <path d="M8,14 C20,14 24,24 18,32" />
+        </g>
+        <!-- Compass Needle -->
+        <polygon points="58,-58 -14,0 14,14" fill="url(#compassNeedle)" />
+        <polygon points="-58,58 -14,0 14,14" fill="#4c1d95" />
+        <circle r="13" fill="#ffffff" stroke="#5b21b6" stroke-width="5" />
+      </g>
+    </g>
+
+    <!-- LLM A LAPTOP -->
+    <g transform="translate(675, 25)">
+      <rect x="0" y="0" width="160" height="92" rx="10" fill="#e2e8f0" />
+      <rect x="-8" y="88" width="176" height="10" rx="5" fill="#cbd5e1" />
+      <rect x="8" y="8" width="144" height="74" rx="4" fill="#ffffff" />
+      <!-- Bookmark accent -->
+      <rect x="134" y="0" width="10" height="22" fill="#f59e0b" />
+      <!-- Pie chart -->
+      <circle cx="38" cy="34" r="14" fill="#6366f1" />
+      <path d="M38 34 L38 20 A14 14 0 0 1 52 34 Z" fill="#1d4ed8" />
+      <!-- Line chart -->
+      <polyline points="26,68 52,50 76,58 106,36 130,44" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <!-- Green check -->
+      <circle cx="122" cy="64" r="12" fill="#16a34a" />
+      <path d="M116 64 L120 68 L128 59" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="80" y="118" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700">LLM A</text>
+    </g>
+
+    <!-- LLM B LAPTOP -->
+    <g transform="translate(675, 155)">
+      <rect x="0" y="0" width="160" height="92" rx="10" fill="#e2e8f0" />
+      <rect x="-8" y="88" width="176" height="10" rx="5" fill="#cbd5e1" />
+      <rect x="8" y="8" width="144" height="74" rx="4" fill="#ffffff" />
+      <rect x="134" y="0" width="10" height="22" fill="#f59e0b" />
+      <circle cx="38" cy="34" r="14" fill="#8b5cf6" />
+      <path d="M38 34 L38 20 A14 14 0 0 1 52 34 Z" fill="#2563eb" />
+      <polyline points="26,68 52,44 76,62 106,32 130,48" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="122" cy="64" r="12" fill="#16a34a" />
+      <path d="M116 64 L120 68 L128 59" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="80" y="118" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700">LLM B</text>
+    </g>
+
+    <!-- LLM C LAPTOP -->
+    <g transform="translate(675, 285)">
+      <rect x="0" y="0" width="160" height="92" rx="10" fill="#e2e8f0" />
+      <rect x="-8" y="88" width="176" height="10" rx="5" fill="#cbd5e1" />
+      <rect x="8" y="8" width="144" height="74" rx="4" fill="#ffffff" />
+      <rect x="134" y="0" width="10" height="22" fill="#f59e0b" />
+      <circle cx="38" cy="34" r="14" fill="#1d4ed8" />
+      <path d="M38 34 L38 20 A14 14 0 0 1 52 34 Z" fill="#a855f7" />
+      <polyline points="26,66 52,56 76,42 106,52 130,30" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="122" cy="64" r="12" fill="#16a34a" />
+      <path d="M116 64 L120 68 L128 59" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="80" y="118" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700">LLM C</text>
+    </g>
+  </svg>
+</div>
+</div></section>
+
+<section id="try"><h2>One list, two chatbots</h2>
+<p>We build one list from different LLMs. This is a pretend demo: nothing is sent or saved. Press the steps in order.</p>
+<div class="row" id="demo">
+<button>1. ChatGPT: save socks</button><button>2. Claude: add charger</button><button>3. ChatGPT: add sunscreen</button><button>4. Claude: correct socks</button><button>5. ChatGPT: search</button><button>Reset</button></div>
+<div class="stage">
+<div class="box"><h3>ChatGPT</h3><small>web, streamable-http</small><div class="chat" id="gpt" aria-live="polite"></div></div>
+<div class="node s" id="m-gpt"><b data-img="mcp"> -🔌-</b>MCP server</div>
+<div class="node s" id="m-db"><b data-img="db">🗄️</b>One database<div id="rec">empty</div></div>
+<div class="node s" id="m-cld"><b data-img="mcp"> -🔌-</b>MCP server</div>
+<div class="box"><h3>Claude Desktop</h3><small>local, stdio</small><div class="chat" id="cld" aria-live="polite"></div></div>
+</div>
+<p>This demo uses search, save, append and update. See all the utilities on the <a href="#tools" style="color:var(--gold)">next page</a>.</p></section>
+
+<section id="tools"><h2 class="in">All the utilities</h2>
+<div class="grid" id="tiles"></div><div class="box" id="doc" aria-live="polite"></div></section>
+
+<section id="setup"><h2>THE SETUP</h2><div class="row" id="dots"></div><div class="box" id="step" aria-live="polite"></div></section>
+
+<script>
+const IMAGES={home:'images/home.png',about:'images/about.gif',mcp:'images/mcp.png',db:'images/db.png',background:'images/background.jpg'};
+for(const [key,src] of Object.entries(IMAGES)){const i=new Image();i.alt='';i.onload=()=>{
+ if(key==='background')document.body.style.background=`linear-gradient(#1b1712d9,#1b1712d9),url(${src}) center/cover fixed`;
+ else document.querySelectorAll(`[data-img="${key}"]`).forEach(e=>e.replaceChildren(i.cloneNode()))};i.src=src}
+
+const $=id=>document.getElementById(id);
+let items=[],v=0;
+const say=(box,text,c='')=>{const p=document.createElement('p');p.textContent=text;p.className=c;box.append(p);box.scrollTop=box.scrollHeight};
+function turn(box,ask,calls,answer){say(box,ask,'me');calls.forEach(c=>say(box,'❯ '+c,'tool'));say(box,answer);
+ $('rec').innerHTML=items.join('<br>')||'empty';
+  document.querySelectorAll('.node.s').forEach(n=>n.classList.remove('glow'));
+  [$('m-'+box.id),$('m-db')].forEach(n=>{void n.offsetWidth;n.classList.add('glow')})}
+const need=box=>v?true:(say(box,'Press step 1 first.'),false);
+const acts=[
+ ()=>{const b=$('gpt');if(v)return say(b,'Search finds the list already. Add to it instead.');items=['socks'];v=1;
+  turn(b,'In Synapse, save my trip list: socks',['search_memory: no match','save_memory: new record'],'Saved your trip list.')},
+ ()=>{const b=$('cld');if(!need(b))return;items.push(`v${++v}: charger`);
+  turn(b,'Add charger to my trip list in Synapse',['search_memory: one active match','append_memory'],`Added charger as v${v}.`)},
+ ()=>{const b=$('gpt');if(!need(b))return;items.push(`v${++v}: sunscreen`);
+  turn(b,'Add sunscreen to that Synapse list',['search_memory: one active match','append_memory'],`Added sunscreen as v${v}.`)},
+ ()=>{const b=$('cld');if(!need(b))return;items[0]='wool socks';
+  turn(b,'In Synapse, change socks to wool socks',['search_memory: one active match','update_memory: overwrites content, keeping the rest'],'Updated.')},
+ ()=>{const b=$('gpt');if(!need(b))return;turn(b,'What is on my trip list in Synapse?',['search_memory: one active match'],items.join(' | '))},
+ ()=>{items=[];v=0;$('gpt').textContent=$('cld').textContent='';$('rec').textContent='empty'}];
+[...$('demo').children].forEach((b,i)=>b.onclick=acts[i]);
+
+// Docstrings copied from server.py. 
+const TOOLS={
+save_memory:`Create a new memory. Use only when the user names Synapse and asks to save.`,
+search_memory:`Search saved memories when the user names Synapse, including before saving.`,
+update_memory:`Correct or replace fields of an active memory. This OVERWRITES`,
+append_memory:`Add a new version note to the end of a memory's content. Existing text is never changed.`,
+delete_memory:`Soft-delete a memory by marking it inactive. Only call after an explicit user request.`,
+restore_memory:`Reactivate a legacy (archived) memory. Only when the user asks or agrees.`,
+purge_memory:`PERMANENTLY delete an archived memory. Active records must be archived first.`,
+search_archived_memories:`Search archived memories when the user explicitly asks to check deleted/old records.`,
+list_recent_memories:`List recent records, active and legacy (archived). Tells the user which ones are legacy.`,
+get_user_profile:`Retrieve the saved profile. Use when the user asks to consult their profile.`,
+update_user_profile:`Set a profile field, only when the user explicitly asks to save or update it.`};
+for(const [name,text] of Object.entries(TOOLS)){const b=document.createElement('button');b.className='tile';b.textContent=name;
+ b.onmouseenter=b.onfocus=b.onclick=()=>{document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('on',t===b));
+  $('doc').innerHTML=`<h3>${name}</h3><pre></pre>`;$('doc').querySelector('pre').textContent=text};$('tiles').append(b)}
+$('tiles').firstChild.onclick();
+
+const STEPS=[
+['Get the code','Replace YOUR-USERNAME. On macOS or Linux use source .venv/bin/activate.','git clone https://github.com/YOUR-USERNAME/Synapse.git\ncd Synapse\npython -m venv .venv\n.venv\\Scripts\\activate\npip install -r requirements.txt'],
+['Make your secret','Copy .env.example to .env. Put the result in SYNAPSE_API_TOKEN. Set MCP_TRANSPORT=streamable-http.','python -c "import secrets; print(secrets.token_urlsafe(32))"'],
+['Start the server','Leave this terminal open.','python server.py'],
+['Open the tunnel','In a second terminal, after adding your ngrok authtoken once.','ngrok config add-authtoken <YOUR_NGROK_AUTHTOKEN>\nngrok http 127.0.0.1:8000 --host-header="localhost:8000"'],
+['Connect a web chatbot','Add a custom connector in your chatbot’s settings with this URL. Treat it like a password.','https://YOUR-NGROK-DOMAIN/mcp/YOUR-TOKEN'],
+['Or use Claude Desktop','Add this to its MCP configuration with your own full paths, then restart it.','{"mcpServers":{"synapse":{\n  "command":"C:\\\\path\\\\to\\\\.venv\\\\Scripts\\\\python.exe",\n  "args":["C:\\\\path\\\\to\\\\server.py"],\n  "env":{"MCP_TRANSPORT":"stdio"}}}}']];
+STEPS.forEach(([title,help,code],i)=>{const d=document.createElement('button');d.textContent=i+1;d.setAttribute('aria-label',title);
+ d.onclick=()=>{[...$('dots').children].forEach(x=>x.toggleAttribute('aria-current',x===d));
+  $('step').innerHTML=`<h3>${title}</h3><p>${help}</p><pre></pre><button>Copy</button>`;
+  $('step').querySelector('pre').textContent=code;const c=$('step').querySelector('button');
+  c.onclick=()=>navigator.clipboard.writeText(code).then(()=>c.textContent='Copied',()=>c.textContent='Select and copy the text')};
+ $('dots').append(d)});
+$('dots').firstChild.onclick();
+
+const io=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.add('seen')),{threshold:.15});
+document.querySelectorAll('.in').forEach(e=>io.observe(e));
+
+// Home title: fades in on load, fades out as it nears the top
+{
+ const title=document.querySelector('#home h1');
+ const LINE=0.20; // fade out when its top passes 10% from the top of the screen
+ title.style.transition='opacity 2s ease';
+ title.style.opacity=0;
+ const fade=()=>title.style.opacity=(scrollY<10||title.getBoundingClientRect().top>innerHeight*LINE)?1:0;
+ addEventListener('scroll',fade,{passive:true});
+ addEventListener('resize',fade);
+ setTimeout(fade,200); // short pause so the first fade-in is visible
+}
+
+// Headings: slide left and fade out near the top or bottom, return in the middle
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+ const ZONE=0.10;   // top and bottom zones
+ const TRAVEL=40;   // how far left it goes
+ const SPEED=1;   // seconds
+ document.documentElement.style.scrollSnapType='none';
+ const heads=[...document.querySelectorAll('section h2')];
+ heads.forEach(h=>{
+  h.classList.remove('in');
+  h.style.transition=`transform ${SPEED}s ease, opacity ${SPEED}s ease`;
+  h.style.transform=`translateX(-${TRAVEL}vw)`;
+  h.style.opacity=0;
+ });
+ const show=()=>heads.forEach(h=>{
+  const H=innerHeight, r=h.getBoundingClientRect();
+  const inside=r.top>ZONE*H && r.bottom<(1-ZONE)*H;
+  h.style.transform=inside?'none':`translateX(-${TRAVEL}vw)`;
+  h.style.opacity=inside?1:0;
+ });
+ addEventListener('scroll',show,{passive:true});
+ addEventListener('resize',show);
+ setTimeout(show,200);
+}
+
+</script>
+<script data-goatcounter="https://nainabhatnagar.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
