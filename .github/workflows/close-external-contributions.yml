@@ -17,12 +17,13 @@ jobs:
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - name: Close external PR with comment
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          gh pr close "$PR_NUMBER" --comment "Thanks for checking out the repo! This is a personal project, so I'm not accepting external pull requests."
+            - name: Close external PR with comment
+              env:
+                GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                PR_NUMBER: ${{ github.event.pull_request.number }}
+                REPO: ${{ github.repository }}
+              run: |
+                gh pr close "$PR_NUMBER" --repo "$REPO" --comment "Thanks for checking out the repo! This is a personal project, so I'm not accepting external pull requests."
 
   close-issue:
     if: >-
