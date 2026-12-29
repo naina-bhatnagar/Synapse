@@ -2,6 +2,8 @@
 
 Synapse is a small personal memory server, exposed through MCP, that works independently of any one LLM. It stores memories in SQLite so that different chats and MCP clients can save and find the same information.
 
+> **Tip:** Always include the word **Synapse** in your prompt when interacting with it through a chatbot.
+
 ## Tested clients
 
 An earlier version worked with the Claude, Gemini and ChatGPT web chatbots.
